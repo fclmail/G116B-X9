@@ -1,0 +1,695 @@
+G116B-X9 +ABI ✅
+2025 8 16
+
+
+
+<!DOCTYPE html> <!-- 🟢 1: HTML5 document -->
+<html lang="en"> <!-- 🟢 2: English language -->
+<head>
+  <meta charset="UTF-8" /> <!-- 🟢 3: Encoding -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/> <!-- 🟢 4: Mobile scaling -->
+  <title>G116B-X8 Arbitrage Scanner</title> <!-- 🟢 5: Title -->
+  <!-- Ethers v5 (MetaMask-friendly) -->
+  <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script> <!-- 🟢 6 -->
+  <style>
+    /* ===== UI Styles ===== */
+    body{background:#0a0;color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial,sans-serif;padding:20px} /* 🟢 7 */
+    h1{margin:0 0 10px} /* 🟢 8 */
+    .row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:8px 0} /* 🟢 9 */
+    input,select{padding:6px;border-radius:6px;border:1px solid #2b2;background:#031;color:#fff} /* 🟢 10 */
+    button{padding:8px 14px;border-radius:8px;border:none;background:#142;color:#fff;cursor:pointer} /* 🟢 11 */
+    button:hover{background:#163} /* 🟢 12 */
+    button[disabled]{opacity:.5;cursor:not-allowed} /* 🟢 13 ✅ */
+    table{width:100%;border-collapse:collapse;margin-top:12px} /* 🟢 14 */
+    th,td{border:1px solid #262;padding:8px;text-align:center} /* 🟢 15 */
+    th{background:#092} /* 🟢 16 */
+    .profitable{background:#9f9;color:#000;font-weight:700} /* 🟢 17 */
+    #log{background:#031; border:1px solid #262; padding:10px; max-height:260px; overflow:auto; margin-top:10px} /* 🟢 18 */
+    .warn{color:#ff0} /* 🟢 19 */
+    .bad{color:#f66} /* 🟢 20 */
+    .good{color:#0f0} /* 🟢 21 */
+    .pill{display:inline-block;padding:2px 8px;border-radius:999px;background:#133;margin-left:6px;font-size:.85em} /* 🟢 22 */
+    .muted{opacity:.8} /* 🟢 23 */
+  </style>
+</head>
+<body>
+  <h1>Arbitrage Scanner <span class="pill">with Profit Guards</span></h1> <!-- 🟢 24 -->
+
+  <!-- Wallet + status -->
+  <div class="row"> <!-- 🟢 25 -->
+    <button id="connectWallet">Connect Wallet</button> <!-- 🟢 26 -->
+    <span><b>Wallet:</b> <span id="wallet">-</span></span> <!-- 🟢 27 -->
+    <span><b>USDC (wallet):</b> <span id="walletBalance">-</span></span> <!-- 🟢 28 -->
+    <span><b>USDC (contract):</b> <span id="contractBalance">-</span></span> <!-- 🟢 29 -->
+    <span><b>Chain:</b> <span id="chainLabel">-</span></span> <!-- 🟢 30 -->
+  </div>
+
+  <!-- Controls -->
+  <div class="row"> <!-- 🟢 31 -->
+    <button id="scanNow">Scan Now</button> <!-- 🟢 32 -->
+    <button id="startScan">Start</button> <!-- 🟢 33 -->
+    <button id="stopScan">Stop</button> <!-- 🟢 34 -->
+    <button id="withdrawUSDC">Withdraw USDC</button> <!-- 🟢 35 -->
+  </div>
+
+  <!-- Profit guards & trade params -->
+  <div class="row"> <!-- 🟢 36 -->
+    <label>Min Profit % <input id="minProfitPct" type="number" step="0.1" min="0" value="0.20"></label> <!-- 🟢 37 -->
+    <label>Amount (USDC) <input id="tradeAmount" type="number" min="1" value="10"></label> <!-- 🟢 38 -->
+    <label>Slippage % <input id="slippagePct" type="number" step="0.1" min="0" value="0"></label> <!-- 🟢 39 -->
+    <label><input type="checkbox" id="usePrivateTx"> Use Private/Protect RPC</label> <!-- 🟢 40 -->
+  </div>
+
+  <div class="row"> <!-- 🟢 41 -->
+    <span id="privateHint" class="warn">Tip: For true private submission, set your wallet’s RPC to a Protect/private endpoint. This UI will warn if not detected.</span> <!-- 🟢 42 -->
+  </div>
+
+  <!-- Table -->
+  <table id="resultTable"> <!-- 🟢 43 -->
+    <thead>
+      <tr>
+        <th>Token</th> <!-- 🟢 44 -->
+        <th>Buy Router</th> <!-- 🟢 45 -->
+        <th>Sell Router</th> <!-- 🟢 46 -->
+        <th>Buy Price</th> <!-- 🟢 47 -->
+        <th>Sell Price</th> <!-- 🟢 48 -->
+        <th>Profit $ (slip)</th> <!-- 🟢 49 -->
+        <th>Profit % (slip)</th> <!-- 🟢 50 -->
+        <th>Status</th> <!-- 🟢 51 -->
+        <th>Action</th> <!-- 🟢 52 -->
+      </tr>
+    </thead>
+    <tbody id="results"></tbody> <!-- 🟢 53 -->
+  </table>
+
+  <!-- Log -->
+  <div id="log"></div> <!-- 🟢 54 -->
+
+  <script>
+    // ======== CONFIG & STATE ========
+
+    // 🟢 55: Chain assets (Polygon examples for USDC/WETH/USDT)
+    const USDC = { symbol:"USDC", address:"0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174", decimals:6 }; // 🟢 56
+    const WETH = { symbol:"WETH", address:"0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619", decimals:18 }; // 🟢 57
+    const USDT = { symbol:"USDT", address:"0xC2132D05D31c914a87C6611C10748AEb04B58e8F", decimals:6 };  // 🟢 58
+
+    // 🟢 59: Routers (UniswapV2-like on Polygon)
+    const routers = {
+      QuickSwap: "0xa5E0829CaCEd8fFDD4De3c43696c57F7D7A678ff", // 🟢 60
+      SushiSwap: "0x1b02da8cb0d097eb8d57a175b88c7d8b47997506"  // 🟢 61
+    };
+
+    // 🟢 62: Scan set (only 2 tokens as requested)
+    const tokens = {
+      WETH: { address: WETH.address, decimals: WETH.decimals }, // 🟢 63
+      USDT: { address: USDT.address, decimals: USDT.decimals }  // 🟢 64
+    };
+
+    // 🟢 65: Minimal ABIs
+    const ERC20_ABI = [
+      "function balanceOf(address) view returns (uint256)", // 🟢 66
+      "function decimals() view returns (uint8)",            // 🟢 67
+      "function transfer(address,uint256) returns (bool)"    // 🟢 68
+    ];
+
+const contractABI = [
+	{
+		"inputs": [
+			{
+				"internalType": "address",
+				"name": "buyRouter",
+				"type": "address"
+			},
+			{
+				"internalType": "address",
+				"name": "sellRouter",
+				"type": "address"
+			},
+			{
+				"internalType": "address",
+				"name": "token",
+				"type": "address"
+			},
+			{
+				"internalType": "uint256",
+				"name": "amountIn",
+				"type": "uint256"
+			},
+			{
+				"internalType": "bool",
+				"name": "",
+				"type": "bool"
+			},
+			{
+				"internalType": "string",
+				"name": "flashLoanProvider",
+				"type": "string"
+			}
+		],
+		"name": "executeArbitrage",
+		"outputs": [],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "address",
+				"name": "asset",
+				"type": "address"
+			},
+			{
+				"internalType": "uint256",
+				"name": "amount",
+				"type": "uint256"
+			},
+			{
+				"internalType": "uint256",
+				"name": "premium",
+				"type": "uint256"
+			},
+			{
+				"internalType": "address",
+				"name": "",
+				"type": "address"
+			},
+			{
+				"internalType": "bytes",
+				"name": "params",
+				"type": "bytes"
+			}
+		],
+		"name": "executeOperation",
+		"outputs": [
+			{
+				"internalType": "bool",
+				"name": "",
+				"type": "bool"
+			}
+		],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "address",
+				"name": "_aavePool",
+				"type": "address"
+			},
+			{
+				"internalType": "address",
+				"name": "_usdc",
+				"type": "address"
+			},
+			{
+				"internalType": "address",
+				"name": "_aaveProvider",
+				"type": "address"
+			}
+		],
+		"stateMutability": "nonpayable",
+		"type": "constructor"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "address",
+				"name": "newOwner",
+				"type": "address"
+			}
+		],
+		"name": "updateOwner",
+		"outputs": [],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "withdrawProfits",
+		"outputs": [],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "address",
+				"name": "tokenAddress",
+				"type": "address"
+			}
+		],
+		"name": "withdrawToken",
+		"outputs": [],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "AAVE_ADDRESS_PROVIDER",
+		"outputs": [
+			{
+				"internalType": "address",
+				"name": "",
+				"type": "address"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "AAVE_POOL",
+		"outputs": [
+			{
+				"internalType": "address",
+				"name": "",
+				"type": "address"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "getContractBalance",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "owner",
+		"outputs": [
+			{
+				"internalType": "address",
+				"name": "",
+				"type": "address"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "USDC",
+		"outputs": [
+			{
+				"internalType": "address",
+				"name": "",
+				"type": "address"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	}
+];
+
+    const ROUTER_ABI = [
+      "function getAmountsOut(uint256 amountIn, address[] calldata path) external view returns (uint256[] memory amounts)" // 🟢 69
+    ];
+
+    // 🟢 70: Your arbitrage contract — PLACEHOLDER (replace when deploying)
+    const CONTRACT_ADDRESS = "0x98FA2A393Bf5C297FE29E160B244b560a61d9976"; // 🟢 71
+    const CONTRACT_ABI = [                               // 🟢 72
+      // Choose one of these when you replace placeholder:
+      // "function executeArbitrage(address token,address buyRouter,address sellRouter,uint256 amountIn) external returns (int256)",
+      // Or your 6-arg version:
+      // "function executeArbitrage(address buyRouter,address sellRouter,address token,uint256 amountIn,bool,string) external",
+      // Optional helpers:
+      // "function withdrawUSDC() external",
+      // "function getContractBalance() view returns (uint256)"
+    ];
+
+    // 🟢 73: Ethers objects
+    let provider, signer, walletAddress, contract; // 🟢 74
+
+    // 🟢 75: UI state
+    let isScanning = false; // 🟢 76
+
+    // ======== UTILITIES ========
+
+    function log(msg, cls=""){ // 🟢 77
+      const el = document.getElementById("log"); // 🟢 78
+      const line = document.createElement("div"); // 🟢 79
+      if(cls) line.className = cls; // 🟢 80
+      line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`; // 🟢 81
+      el.prepend(line); // 🟢 82
+    }
+
+    function fmt(n, d=6){ // 🟢 83
+      return Number(n).toFixed(d); // 🟢 84
+    }
+
+    function byId(id){ return document.getElementById(id); } // 🟢 85
+
+    // ======== WALLET ========
+
+    byId("connectWallet").addEventListener("click", connectWallet); // 🟢 86
+    byId("scanNow").addEventListener("click", manualScan); // 🟢 87
+    byId("startScan").addEventListener("click", startContinuousScan); // 🟢 88 ✅
+    byId("stopScan").addEventListener("click", stopContinuousScan);   // 🟢 89 ✅
+    byId("withdrawUSDC").addEventListener("click", withdrawUSDC); // 🟢 90
+    byId("usePrivateTx").addEventListener("change", warnIfNotPrivateRPC); // 🟢 91
+
+    async function connectWallet(){ // 🟢 92
+      try{
+        if(!window.ethereum) throw new Error("No injected wallet found"); // 🟢 93
+        provider = new ethers.providers.Web3Provider(window.ethereum); // 🟢 94
+        await provider.send("eth_requestAccounts",[]); // 🟢 95
+        signer = provider.getSigner(); // 🟢 96
+        walletAddress = await signer.getAddress(); // 🟢 97
+        byId("wallet").textContent = walletAddress; // 🟢 98
+        const net = await provider.getNetwork(); // 🟢 99
+        byId("chainLabel").textContent = `${net.name || "chain"} (id ${net.chainId})`; // 🟢 100
+        // Build contract if ABI provided (still OK to be placeholder until you replace) // 🟢 101
+        contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer); // 🟢 102
+        await refreshBalances(); // 🟢 103
+        warnIfNotPrivateRPC(); // 🟢 104
+        log("Wallet connected ✓","good"); // 🟢 105
+      }catch(e){
+        log("Wallet connect failed: "+e.message,"bad"); // 🟢 106
+      }
+    }
+
+    async function refreshBalances(){ // 🟢 107
+      if(!provider || !walletAddress) return; // 🟢 108
+      const usdc = new ethers.Contract(USDC.address, ERC20_ABI, provider); // 🟢 109
+      const [wb, cb] = await Promise.all([ // 🟢 110
+        usdc.balanceOf(walletAddress),     // 🟢 111
+        usdc.balanceOf(CONTRACT_ADDRESS)   // 🟢 112
+      ]);
+      byId("walletBalance").textContent = fmt(ethers.utils.formatUnits(wb, USDC.decimals), 6); // 🟢 113
+      byId("contractBalance").textContent = fmt(ethers.utils.formatUnits(cb, USDC.decimals), 6); // 🟢 114
+    }
+
+    async function withdrawUSDC(){ // 🟢 115
+      try{
+        if(!signer) return log("Connect wallet first","warn"); // 🟢 116
+        if(!contract?.withdrawUSDC) return log("withdrawUSDC() not in ABI","warn"); // 🟢 117
+        const tx = await contract.withdrawUSDC(); // 🟢 118
+        log("Withdrawing… tx: "+tx.hash); // 🟢 119
+        await tx.wait(); // 🟢 120
+        await refreshBalances(); // 🟢 121
+        log("Withdraw complete","good"); // 🟢 122
+      }catch(e){
+        log("Withdraw failed: "+e.message,"bad"); // 🟢 123
+      }
+    }
+
+    // ======== SCAN (Continuous) ========
+
+    async function manualScan(){ // 🟢 124
+      if(isScanning) return log("Scan already running"); // 🟢 125
+      await scanAndRender(); // 🟢 126
+    }
+
+    // Continuous loop (replaces fixed setInterval) // 🟢 127 ✅
+    async function startContinuousScan(){ // 🟢 128 ✅
+      if(isScanning) return log("Already scanning","warn"); // 🟢 129 ✅
+      if(!provider || !walletAddress) return log("Connect wallet first","warn"); // 🟢 130 ✅
+      isScanning = true; // 🟢 131 ✅
+      log("Continuous scan started","good"); // 🟢 132 ✅
+      while(isScanning){ // 🟢 133 ✅
+        await scanAndRender(); // 🟢 134 ✅
+        await sleep(5000); // 🟢 135 ✅
+      }
+    }
+
+    function stopContinuousScan(){ // 🟢 136 ✅
+      isScanning = false; // 🟢 137 ✅
+      log("Continuous scan stopped","warn"); // 🟢 138 ✅
+    }
+
+    function sleep(ms){ return new Promise(r=>setTimeout(r,ms)); } // 🟢 139 ✅
+
+    async function scanAndRender(){ // 🟢 140
+      if(!provider || !walletAddress) return log("Connect wallet first","warn"); // 🟢 141
+      const tbody = byId("results"); // 🟢 142
+      tbody.innerHTML = ""; // 🟢 143
+
+      const minProfitPct = parseFloat(byId("minProfitPct").value || "0"); // 🟢 144
+      const tradeAmount = parseFloat(byId("tradeAmount").value || "0");   // 🟢 145
+      const slippagePct = parseFloat(byId("slippagePct").value || "0");   // 🟢 146
+      const amountIn = ethers.utils.parseUnits(String(tradeAmount), USDC.decimals); // 🟢 147
+
+      log("Scanning routers…"); // 🟢 148
+
+      for(const [sym, token] of Object.entries(tokens)){ // 🟢 149
+        for(const [buyName,buyRouter] of Object.entries(routers)){ // 🟢 150
+          for(const [sellName,sellRouter] of Object.entries(routers)){ // 🟢 151
+            if(buyName===sellName) continue; // 🟢 152
+            try{
+              const buyOut = await getAmountOutUSDCtoToken(buyRouter, token.address, amountIn); // 🟢 153
+              const sellOut = await getAmountOutTokenToUSDC(sellRouter, token.address, buyOut); // 🟢 154
+
+              const tokensReceived = parseFloat(ethers.utils.formatUnits(buyOut, token.decimals)); // 🟢 155
+              if(tokensReceived<=0) continue; // 🟢 156
+              const buyPrice = tradeAmount / tokensReceived; // 🟢 157
+              const usdcBack = parseFloat(ethers.utils.formatUnits(sellOut, USDC.decimals)); // 🟢 158
+              const sellPrice = usdcBack / tokensReceived; // 🟢 159
+              const profit = usdcBack - tradeAmount; // 🟢 160
+              const profitPct = (profit / tradeAmount) * 100; // 🟢 161
+
+              const slipFactor = Math.max(0, 1 - (slippagePct/100)); // 🟢 162
+              const profitSlip = profit * slipFactor; // 🟢 163
+              const profitPctSlip = profitPct * slipFactor; // 🟢 164
+
+              // Status: first pass based on quotes/slippage // 🟢 165
+              let status = (profitPctSlip > minProfitPct) ? "🚨" : "❌"; // 🟢 166
+              let callStaticPassed = false; // 🟢 167
+
+              // Optional: callStatic pre-check per row (heavier but accurate) // 🟢 168
+              if(status === "🚨"){
+                callStaticPassed = await validateBeforeTrade(token, buyRouter, sellRouter, amountIn); // 🟢 169
+                if(callStaticPassed) status = "🚨✅"; // 🟢 170
+              }
+
+              // Render row // 🟢 171
+              const tr = document.createElement("tr"); // 🟢 172
+              if(profitPctSlip > minProfitPct) tr.classList.add("profitable"); // 🟢 173
+
+              // Action button (enabled only when quotes meet threshold) // 🟢 174
+              const actionTd = document.createElement("td"); // 🟢 175
+              const tradeBtn = document.createElement("button"); // 🟢 176
+              tradeBtn.textContent = "Trade"; // 🟢 177
+              tradeBtn.disabled = !(profitPctSlip > minProfitPct); // 🟢 178 ✅
+              tradeBtn.onclick = ()=> guardedTrade({ // 🟢 179
+                token, buyRouter, sellRouter, amountIn,
+                symbol: sym,
+                ui: {buyName,sellName,profitSlip,profitPctSlip}
+              });
+              actionTd.appendChild(tradeBtn); // 🟢 180
+
+              tr.innerHTML = `
+                <td>${sym}</td>
+                <td>${buyName}</td>
+                <td>${sellName}</td>
+                <td>${fmt(buyPrice,6)}</td>
+                <td>${fmt(sellPrice,6)}</td>
+                <td>${fmt(profitSlip,6)}</td>
+                <td>${fmt(profitPctSlip,2)}%</td>
+                <td>${status}</td>
+              `; // 🟢 181
+              tr.appendChild(actionTd); // 🟢 182
+              tbody.appendChild(tr); // 🟢 183
+
+            }catch(e){
+              log(`Quote error ${sym} ${buyName}->${sellName}: ${e.message}`,"bad"); // 🟢 184
+            }
+          }
+        }
+      }
+
+      log("Scan cycle complete ✓","good"); // 🟢 185
+    }
+
+    // ======== QUOTES ========
+
+    async function getAmountOutUSDCtoToken(routerAddr, tokenAddr, amountIn){ // 🟢 186
+      const router = new ethers.Contract(routerAddr, ROUTER_ABI, provider); // 🟢 187
+      const path = [USDC.address, tokenAddr]; // 🟢 188
+      const amounts = await router.getAmountsOut(amountIn, path); // 🟢 189
+      return amounts[1]; // 🟢 190
+    }
+
+    async function getAmountOutTokenToUSDC(routerAddr, tokenAddr, amountTokenIn){ // 🟢 191
+      const router = new ethers.Contract(routerAddr, ROUTER_ABI, provider); // 🟢 192
+      const path = [tokenAddr, USDC.address]; // 🟢 193
+      const amounts = await router.getAmountsOut(amountTokenIn, path); // 🟢 194
+      return amounts[1]; // 🟢 195
+    }
+
+    // ======== PROFIT GUARDS ========
+
+    // callStatic pre-check (supports both simple and 6-arg signatures) // 🟢 196
+    async function validateBeforeTrade(token, buyRouter, sellRouter, amountIn){
+      try{
+        if(!contract) return false; // 🟢 197
+        // Try 4-arg signature
+        try{
+          const res = await contract.callStatic.executeArbitrage(
+            token.address, buyRouter, sellRouter, amountIn
+          );
+          // If returns profit (int/uint), require >0; if returns bool, require true
+          if(ethers.BigNumber.isBigNumber(res)) return res.gt(0);
+          if(typeof res === "number") return res > 0;
+          if(typeof res === "boolean") return res;
+        }catch(_){}
+        // Try 6-arg signature (bool + string) — pass defaults
+        try{
+          const res2 = await contract.callStatic.executeArbitrage(
+            buyRouter, sellRouter, token.address, amountIn, false, ""
+          );
+          if(ethers.BigNumber.isBigNumber(res2)) return res2.gt(0);
+          if(typeof res2 === "number") return res2 > 0;
+          if(typeof res2 === "boolean") return res2;
+        }catch(_){}
+        // Fallback quick quote check if ABI didn’t match
+        const buyOut = await getAmountOutUSDCtoToken(buyRouter, token.address, amountIn);
+        const sellOut = await getAmountOutTokenToUSDC(sellRouter, token.address, buyOut);
+        return sellOut.gt(amountIn);
+      }catch{
+        return false;
+      }
+    }
+
+    async function adjustForGasUSDC(token, buyRouter, sellRouter, amountIn){
+      // Estimate gas for executing trade and convert native fee to USDC // 🟢 198
+      try{
+        if(!signer) return { gasUSDC: 0, gasInfo: "noSigner" }; // 🟢 199
+        // Populate using whichever signature your ABI supports // 🟢 200
+        let populated;
+        try{
+          populated = await contract.populateTransaction.executeArbitrage(
+            token.address, buyRouter, sellRouter, amountIn
+          );
+        }catch{
+          populated = await contract.populateTransaction.executeArbitrage(
+            buyRouter, sellRouter, token.address, amountIn, false, ""
+          );
+        }
+        const estGas = await signer.estimateGas({ // 🟢 201
+          to: CONTRACT_ADDRESS, from: walletAddress, data: populated.data, value: 0
+        });
+        const feeData = await provider.getFeeData(); // 🟢 202
+        const gasPrice = feeData.maxFeePerGas || feeData.gasPrice; // 🟢 203
+        if(!gasPrice) return { gasUSDC: 0, gasInfo: "noGasPrice" }; // 🟢 204
+        const nativeCostWei = estGas.mul(gasPrice); // 🟢 205
+
+        // Convert native (WMATIC/ETH) → USDC using WETH→USDC route // 🟢 206
+        const native1 = ethers.utils.parseEther("1"); // 🟢 207
+        const routerAny = Object.values(routers)[0]; // 🟢 208
+        const router = new ethers.Contract(routerAny, ROUTER_ABI, provider); // 🟢 209
+        const nativeToUSDC = await router.getAmountsOut(native1, [WETH.address, USDC.address]); // 🟢 210
+        const usdcPerNative = parseFloat(ethers.utils.formatUnits(nativeToUSDC[1], USDC.decimals)); // 🟢 211
+        const nativeCost = parseFloat(ethers.utils.formatEther(nativeCostWei)); // 🟢 212
+        const gasUSDC = nativeCost * usdcPerNative; // 🟢 213
+
+        return { gasUSDC, gasInfo: `gas=${estGas.toString()} price=${ethers.utils.formatUnits(gasPrice,"gwei")} gwei` }; // 🟢 214
+      }catch(e){
+        log("Gas estimate failed: "+e.message,"warn"); // 🟢 215
+        return { gasUSDC: 0, gasInfo: "estimateFailed" }; // 🟢 216
+      }
+    }
+
+    function warnIfNotPrivateRPC(){ // 🟢 217
+      const usePrivate = byId("usePrivateTx").checked; // 🟢 218
+      const hint = byId("privateHint"); // 🟢 219
+      if(usePrivate){
+        hint.innerHTML = "Private mode ON. Ensure your wallet network RPC is set to a Protect/private endpoint; otherwise this will still go public mempool."; // 🟢 220
+      }else{
+        hint.innerHTML = "Tip: For true private submission, set your wallet’s RPC to a Protect/private endpoint. This UI will warn if not detected."; // 🟢 221
+      }
+    }
+
+    // ======== GUARDED TRADE FLOW ========
+
+    async function guardedTrade({token, buyRouter, sellRouter, amountIn, symbol, ui}){ // 🟢 222
+      try{
+        if(!signer) return log("Connect wallet before trading","warn"); // 🟢 223 ✅
+
+        // A) Fresh slippage-adjusted re-check // 🟢 224
+        const minProfitPct = parseFloat(byId("minProfitPct").value || "0"); // 🟢 225
+        const slippagePct = parseFloat(byId("slippagePct").value || "0"); // 🟢 226
+        const tradeAmount = parseFloat(byId("tradeAmount").value || "0"); // 🟢 227
+        const slipFactor = Math.max(0, 1 - (slippagePct/100)); // 🟢 228
+
+        const buyOut = await getAmountOutUSDCtoToken(buyRouter, token.address, amountIn); // 🟢 229
+        const sellOut = await getAmountOutTokenToUSDC(sellRouter, token.address, buyOut); // 🟢 230
+        const usdcBack = parseFloat(ethers.utils.formatUnits(sellOut, USDC.decimals)); // 🟢 231
+        const profit = (usdcBack - tradeAmount) * slipFactor; // 🟢 232
+        const profitPct = (profit / tradeAmount) * 100; // 🟢 233
+
+        if(!(profitPct > minProfitPct)){
+          log(`❌ No longer meets min profit (${fmt(profitPct,2)}% < ${fmt(minProfitPct,2)}%)`); // 🟢 234
+          return; // 🟢 235
+        }
+
+        // B) callStatic simulation // 🟢 236
+        const stillValid = await validateBeforeTrade(token, buyRouter, sellRouter, amountIn); // 🟢 237
+        if(!stillValid){
+          log("❌ Pre-send simulation indicates no profit (callStatic) — aborting"); // 🟢 238
+          return; // 🟢 239
+        }
+
+        // C) Gas adjustment in USDC // 🟢 240
+        const { gasUSDC, gasInfo } = await adjustForGasUSDC(token, buyRouter, sellRouter, amountIn); // 🟢 241
+        const netProfitUSDC = profit - gasUSDC; // 🟢 242
+        if(!(netProfitUSDC > 0)){
+          log(`⛽ Gas (${fmt(gasUSDC,6)} USDC; ${gasInfo}) would erase profit (${fmt(profit,6)} USDC) — skipping`); // 🟢 243
+          return; // 🟢 244
+        }
+
+        // D) Private UX hint // 🟢 245
+        const usePrivate = byId("usePrivateTx").checked; // 🟢 246
+        if(usePrivate){
+          log("🔒 Private mode: ensure your wallet RPC is a Protect/private endpoint.","warn"); // 🟢 247
+        }
+
+        // E) Populate and send — opens wallet popup // 🟢 248 ✅
+        let populated;
+        try{
+          populated = await contract.populateTransaction.executeArbitrage(
+            token.address, buyRouter, sellRouter, amountIn
+          ); // 🟢 249
+        }catch{
+          populated = await contract.populateTransaction.executeArbitrage(
+            buyRouter, sellRouter, token.address, amountIn, false, ""
+          ); // 🟢 250
+        }
+
+        const feeData = await provider.getFeeData(); // 🟢 251
+        if(feeData.maxPriorityFeePerGas) populated.maxPriorityFeePerGas = feeData.maxPriorityFeePerGas; // 🟢 252
+        if(feeData.maxFeePerGas)        populated.maxFeePerGas        = feeData.maxFeePerGas;        // 🟢 253
+
+        const tx = await signer.sendTransaction(populated); // 🟢 254 ✅ (wallet popup)
+        log(`📤 Submitted tx: ${tx.hash} | ${symbol} ${ui.buyName}→${ui.sellName} | estNet=${fmt(netProfitUSDC,6)} USDC`); // 🟢 255
+        const rec = await tx.wait(); // 🟢 256
+        log(`✅ Trade mined in block ${rec.blockNumber} — refreshing balances`,"good"); // 🟢 257
+        await refreshBalances(); // 🟢 258
+
+      }catch(e){
+        log("Trade failed: "+e.message,"bad"); // 🟢 259
+      }
+    }
+
+    // ======== HELPERS ========
+
+    window.addEventListener("load", ()=>{ // 🟢 260
+      if(window.ethereum){ // 🟢 261
+        provider = new ethers.providers.Web3Provider(window.ethereum); // 🟢 262
+        provider.getNetwork().then(net=>{ // 🟢 263
+          byId("chainLabel").textContent = `${net.name || "chain"} (id ${net.chainId})`; // 🟢 264
+        }).catch(()=>{}); // 🟢 265
+      } // 🟢 266
+    }); // 🟢 267
+  </script>
+</body>
+</html>
